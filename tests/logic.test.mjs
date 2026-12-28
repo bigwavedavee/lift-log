@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as L from '../logic.js';
+import { LIBRARY } from '../library.js';
+const it = (id, ss = null, sets = [L.newSet()]) => ({ id, ex: id, name: id, ss, note: '', sets });
+const ids = a => a.map(x => x.id).join('');
+
+test('library ids are unique', () => assert.equal(new Set(LIBRARY.map(e => e.id)).size, LIBRARY.length));
+test('set labels', () => assert.deepEqual(L.setLabels(['w', 'n', 'n', 'd', 'f', 'n'].map(L.newSet)), ['W', '1', '2', 'D', 'F', '5']));
+test('last sets use the newest session, and line up by warm-up / working', () => {
+  const s = (start, sets) => ({ start, items: [{ ex: 'a', sets }] });
+  const p = L.lastSets([s(5, [{ t: 'w', w: 45, r: 10 }, { t: 'n', w: 135, r: 8 }]), s(2, [{ t: 'n', w: 1, r: 1 }])], 'a');
+  assert.equal(p.start, 5);
+  assert.deepEqual(L.matchLast(p.sets, [L.newSet('n'), L.newSet('n')]).map(x => x?.w), [135, undefined]);
+  assert.deepEqual(L.matchLast(p.sets, [L.newSet('w'), L.newSet('f')]).map(x => x?.w), [45, 135]);
+  assert.equal(L.lastSets([], 'a'), null);
+});
+test('supersets pull together, dissolve, and move as a block', () => {
+  let a = L.setSuperset([it('a'), it('b'), it('c'), it('d')], 'a', ['c']);
+  assert.equal(ids(a), 'acbd'); assert.equal(a[0].ss, a[1].ss);
+  assert.equal(ids(L.moveItem(a, 'c', 1)), 'bacd');
+  assert.equal(ids(L.moveItem(a, 'a', 1)), 'cabd');
+  assert.equal(ids(L.moveItem(a, 'b', -1)), 'bacd');
+  assert.equal(ids(L.moveItem(a, 'a', -1)), 'acbd');
+  a = L.setSuperset(a, 'a', []); assert.ok(a.every(x => !x.ss));
+  assert.equal(L.tidySupersets([it('a', 'x'), it('b')])[0].ss, null);
+});
+test('superset rotation', () => {
+  const a = [it('a', 'x', [{ done: true }, { done: false }]), it('b', 'x', [{ done: false }]), it('c')];
+  assert.equal(L.nextInSuperset(a, 'a').id, 'b');
+  a[1].sets[0].done = true;
+  assert.equal(L.nextInSuperset(a, 'b').id, 'a');
+  assert.equal(L.nextInSuperset(a, 'c'), null);
+});
+test('start, change and finish a session', () => {
+  const day = { id: 'd', name: 'Push', color: 'red', items: [it('a', null, [{ t: 'n', w: 100, r: 5 }, L.newSet()]), it('b')] };
+  const s = L.startSession(day, 1);
+  assert.equal(L.planChanged(day, s), false);
+  Object.assign(s.items[0].sets[0], { w: 105, r: 5, done: true });
+  assert.equal(L.planChanged(day, s), false);
+  const f = L.finished(s, 9);
+  assert.deepEqual(f.items.map(i => i.sets), [[{ t: 'n', w: 105, r: 5 }]]);
+  s.items[1].sets.push({ t: 'd', w: null, r: null, done: false });
+  assert.equal(L.planChanged(day, s), true);
+  const p = L.planFrom(s.items);
+  assert.equal(p[0].id, 'a'); assert.equal(p[0].sets[0].w, 100); assert.equal(p[1].sets.length, 2);
+});
+test('unit round trips give back every quarter step', () => {
+  for (let w = 0; w <= 1000; w += 0.25) {
+    assert.equal(L.fmt(L.convert(L.convert(w, 'kg'), 'lb')), String(w));
+    assert.equal(L.fmt(L.convert(L.convert(w, 'lb'), 'kg')), String(w));
+  }
+});
+test('number parsing', () => {
+  assert.equal(L.parseNum('102,5'), 102.5); assert.equal(L.parseNum('135.'), 135); assert.equal(L.parseNum(''), null);
+  assert.equal(L.parseNum('.5'), 0.5); assert.equal(L.parseNum('8.5', true), 8); assert.equal(L.parseNum('abc'), null);
+});
+test('backups: rejects junk, cleans bad values', () => {
+  assert.throws(() => L.readBackup({})); assert.throws(() => L.readBackup(null));
+  const b = L.readBackup({ app: 'lift-log', days: [{ name: 'P', color: 'zzz', week: [1, 9], items: [{ ex: 'a', sets: [{ t: 'constructor', w: 'x', r: 5 }] }] }], sessions: [{ start: 5 }, {}] });
+  assert.equal(b.main.days[0].color, 'steel'); assert.deepEqual(b.main.days[0].week, [1]);
+  assert.deepEqual(b.main.days[0].items[0].sets[0], { t: 'n', w: null, r: 5 }); assert.equal(b.sessions.length, 1);
+});
