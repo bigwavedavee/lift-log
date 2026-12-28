@@ -8,7 +8,7 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const WEEK = [1, 2, 3, 4, 5, 6, 0];
 
-let main = { unit: 'lb', days: [], custom: [], lastBackup: null };
+let main = { unit: 'lb', days: [], custom: [], exUnits: {}, lastBackup: null };
 let sessions = [], active = null;
 let view = { n: 'home' };
 
@@ -24,6 +24,12 @@ function ctx() {
   if (view.n === 'edit') { const doc = sessions.find(s => s.id === view.id); return { mode: 'edit', doc, save: () => store.saveSession(doc).catch(failed) }; }
 }
 const findItem = id => ctx().doc.items.find(i => i.id === id);
+
+/* ---------- units ---------- */
+const unitOf = ex => L.unitFor(main, ex);
+const shown = (ex, w) => L.between(w, main.unit, unitOf(ex));
+const setText = (ex, s, unit) => s.w ? `${L.fmt(shown(ex, s.w))}${unit ? ` ${unitOf(ex)}` : ''} × ${s.r}` : `${s.r ?? 0} reps`;
+const UNIT = { lb: 'pounds', kg: 'kilograms' };
 
 /* ---------- dates ---------- */
 const midnight = t => new Date(t).setHours(0, 0, 0, 0);
@@ -102,14 +108,14 @@ function history() {
     const h = m !== month ? `<h2 class="sec">${month = m}</h2>` : '';
     return `${h}<button class="card hist" data-a="openSession" data-id="${esc(s.id)}">
       <span class="day-top">${plate(s.color)}<span class="grow"><b class="h3">${esc(s.name)}</b><span class="meta">${dateLabel(s.start)} · ${dur(mins(s))}</span></span></span>
-      <span class="lines">${s.items.map(i => { const b = best(i); return `<span><span>${plural(i.sets.length, 'set')} ${esc(i.name)}</span><span class="num">${b ? L.fmtSet(b) : ''}</span></span>`; }).join('')}</span></button>`;
+      <span class="lines">${s.items.map(i => { const b = best(i); return `<span><span>${plural(i.sets.length, 'set')} ${esc(i.name)}</span><span class="num">${b ? setText(i.ex, b, true) : ''}</span></span>`; }).join('')}</span></button>`;
   }).join('') : `<section class="empty"><h2>No workouts yet</h2><p>Finished workouts show up here with every set you logged.</p></section>`}</main>`;
 }
 function session() {
   const s = sessions.find(x => x.id === view.id), letters = L.supersetLetters(s.items);
   return `<header class="bar"><button class="round" data-a="nav" data-to="history" aria-label="Back to history">${icon('back')}</button><div class="grow"><b>${esc(s.name)}</b><span>${dateLabel(s.start)} · ${dur(mins(s))}</span></div><button class="pill" data-a="editSession" data-id="${esc(s.id)}">Edit</button></header>
   <main>${s.items.map(i => { const lab = L.setLabels(i.sets); return `<section class="card">${i.ss ? `<p class="ss-tag">Superset ${letters[i.ss]}</p>` : ''}<h3>${esc(i.name)}</h3>${i.note ? `<p class="meta">${esc(i.note)}</p>` : ''}
-    <ol class="done-sets">${i.sets.map((x, k) => `<li><span class="tag t-${x.t}" aria-label="${L.TYPES[x.t].label}">${lab[k]}</span><span class="num">${x.w ? `${L.fmt(x.w)} ${main.unit} × ${x.r}` : `${x.r ?? 0} reps`}</span></li>`).join('')}</ol></section>`; }).join('')}
+    <ol class="done-sets">${i.sets.map((x, k) => `<li><span class="tag t-${x.t}" aria-label="${L.TYPES[x.t].label}">${lab[k]}</span><span class="num">${setText(i.ex, x, true)}</span></li>`).join('')}</ol></section>`; }).join('')}
     <button class="btn danger" data-a="delSession" data-id="${esc(s.id)}">Delete this workout</button></main>`;
 }
 
@@ -126,11 +132,11 @@ function itemCard(doc, item, letters, nth) {
     ${first ? `<p class="ss-tag">Superset ${letters[item.ss]}</p>` : ''}
     <div class="ex-top"><h3>${esc(item.name)}</h3><button class="round" data-a="exMenu" aria-label="Options for ${esc(item.name)}">${icon('dots')}</button></div>
     ${item.note || view.note === item.id ? `<textarea class="note" data-f="note" rows="1" aria-label="Note for ${esc(item.name)}" placeholder="Seat height, grip, cues…">${esc(item.note)}</textarea>` : ''}
-    <div class="sets ${mode}"><div class="row hd" aria-hidden="true"><span>Set</span>${live ? '<span>Last time</span>' : ''}<span>${main.unit}</span><span>Reps</span><span></span></div>
+    <div class="sets ${mode}"><div class="row hd" aria-hidden="true"><span>Set</span>${live ? '<span>Last time</span>' : ''}<span>${unitOf(item.ex)}</span><span>Reps</span><span></span></div>
     ${item.sets.map((s, k) => { const h = hs[k], nm = `${item.name}, set ${k + 1}`; return `<div class="row ${s.done ? 'done' : ''}" data-k="${k}">
       <button class="tag t-${s.t}" data-a="setMenu" aria-label="${esc(nm)}: ${L.TYPES[s.t].label}. Change type">${lab[k]}</button>
-      ${live ? (h.last ? `<button class="last num" data-a="useLast" aria-label="Use last time: ${esc(L.fmtSet(h.last))}">${L.fmtSet(h.last)}</button>` : '<span class="last none">–</span>') : ''}
-      <input data-f="w" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-label="${esc(nm)}, weight in ${main.unit}" value="${L.fmt(s.w)}" placeholder="${L.fmt(h.w) || '–'}">
+      ${live ? (h.last ? `<button class="last num" data-a="useLast" aria-label="Use last time: ${esc(setText(item.ex, h.last, true))}">${setText(item.ex, h.last)}</button>` : '<span class="last none">–</span>') : ''}
+      <input data-f="w" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-label="${esc(nm)}, weight in ${unitOf(item.ex)}" value="${L.fmt(shown(item.ex, s.w))}" placeholder="${L.fmt(shown(item.ex, h.w)) || '–'}">
       <input data-f="r" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="${esc(nm)}, reps" value="${L.fmt(s.r)}" placeholder="${L.fmt(h.r) || '–'}">
       ${live ? `<button class="tick" data-a="tick" aria-pressed="${!!s.done}" aria-label="${esc(nm)} done">${icon('check')}</button>` : `<button class="tick rm" data-a="rmSet" aria-label="Remove ${esc(nm)}">${icon('x')}</button>`}</div>`; }).join('')}</div>
     <button class="add" data-a="addSet">Add set</button></section>`;
@@ -164,9 +170,9 @@ function edit() {
 
 /* ---------- render ---------- */
 const VIEWS = { home, history, session, live, plan, edit };
-let shown = '';
+let lastKey = '';
 function render() {
-  const key = view.n + (view.id || ''), y = key === shown ? scrollY : 0;
+  const key = view.n + (view.id || ''), y = key === lastKey ? scrollY : 0;
   $('#app').innerHTML = VIEWS[view.n]();
   $('#app').className = 'v-' + view.n;
   const tabs = view.n === 'home' || view.n === 'history';
@@ -175,7 +181,7 @@ function render() {
   $('#dock').innerHTML = !tabs ? '' : `${active ? `<button class="resume c-${active.color}" data-a="resume">${plate(active.color)}<span class="grow"><b>${esc(active.name)}</b><span class="num" id="clock">${clock(Date.now() - active.start)}</span></span><span class="pill solid">Resume</span></button>` : ''}
     <nav>${[['home', 'Workouts'], ['history', 'History']].map(([n, t]) => `<button data-a="nav" data-to="${n}" ${view.n === n ? 'aria-current="page"' : ''}>${t}</button>`).join('')}</nav>`;
   document.querySelectorAll('textarea.note').forEach(grow);
-  shown = key; scrollTo(0, y);
+  lastKey = key; scrollTo(0, y);
 }
 const go = v => { view = v; render(); };
 const grow = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; };
@@ -184,9 +190,9 @@ setInterval(() => { const c = $('#clock'); if (c && active) c.textContent = cloc
 /* ---------- exercise picker ---------- */
 let pick;
 const allEx = () => [...LIBRARY, ...main.custom.filter(c => !c.gone)].sort((a, b) => a.name.localeCompare(b.name));
-function openPicker(replace = null) {
-  pick = { q: '', m: '', sel: [], replace };
-  sheet(`${sheetHead(replace ? 'Replace exercise' : 'Add exercises')}<input id="pq" class="text" type="search" placeholder="Search or type a new one" aria-label="Search exercises" autocomplete="off" enterkeyhint="search">
+function openPicker(replace = null, ss = null) {
+  pick = { q: '', m: '', sel: [], replace, ss };
+  sheet(`${ss ? sheetHead('Superset', `Add what you do back to back with ${findItem(ss).name}.`) : sheetHead(replace ? 'Replace exercise' : 'Add exercises')}<input id="pq" class="text" type="search" placeholder="Search or type a new one" aria-label="Search exercises" autocomplete="off" enterkeyhint="search">
     <div class="chips scroll" id="pm"></div><div id="pl" class="plist"></div><div id="pf"></div>`, 'tall');
   drawPicker();
 }
@@ -238,6 +244,7 @@ function finishSheet() {
 function settings() {
   const mine = main.custom.filter(c => !c.gone);
   sheet(`${sheetHead('Settings')}<div class="s-body form"><p class="lab" id="ul">Weights in</p><div class="chips two" role="group" aria-labelledby="ul">${[['lb', 'Pounds'], ['kg', 'Kilograms']].map(([u, t]) => `<button data-a="unit" data-u="${u}" aria-pressed="${main.unit === u}">${t}</button>`).join('')}</div>
+    <p class="meta">To use a different one for a single exercise, tap ••• next to it in a workout.</p>
     <p class="lab">Backup</p><p class="meta">Your workouts are stored only on this phone. Save a backup file now and then so you can't lose them. ${main.lastBackup ? `Last backup ${ago(main.lastBackup)}.` : 'No backup yet.'}</p>
     <button class="btn soft" data-a="backup">Save a backup</button><button class="btn quiet" data-a="restore">Restore from a backup</button><input type="file" id="file" accept=".json,application/json" hidden>
     ${mine.length ? `<p class="lab">Exercises you created</p><div class="own">${mine.map(c => `<div><span class="grow">${esc(c.name)}</span><button class="round" data-a="delEx" data-id="${esc(c.id)}" aria-label="Remove ${esc(c.name)}">${icon('x')}</button></div>`).join('')}</div>` : ''}</div>`);
@@ -308,12 +315,13 @@ const A = {
   addPicked() {
     const c = ctx(), all = allEx(), had = c.doc.items.length;
     for (const id of pick.sel) { const e = all.find(x => x.id === id); c.doc.items.push({ id: L.uid(), ex: e.id, name: e.name, ss: null, note: '', sets: Array.from({ length: c.mode === 'edit' ? 1 : 3 }, () => blankSet(c.mode)) }); }
+    if (pick.ss) c.doc.items = L.setSuperset(c.doc.items, pick.ss, c.doc.items.slice(had).map(i => i.id));
     closeSheet(); changed(c);
     document.getElementById('ex-' + c.doc.items[had]?.id)?.scrollIntoView({ block: 'center' });
   },
   exMenu(d, el) {
     const id = el.closest('[data-item]').dataset.item, items = ctx().doc.items, it = findItem(id); cur = { id };
-    sheet(sheetHead(it.name) + menu([['exNote', it.note ? 'Edit note' : 'Add a note'], items.length > 1 && ['exSS', it.ss ? 'Change superset' : 'Make a superset'],
+    sheet(sheetHead(it.name) + menu([['exNote', it.note ? 'Edit note' : 'Add a note'], ['exSS', it.ss ? 'Change superset' : 'Make a superset'], ['exUnit', `Log in ${UNIT[unitOf(it.ex) === 'kg' ? 'lb' : 'kg']}`],
       L.moveItem(items, id, -1) !== items && ['exUp', 'Move up'], L.moveItem(items, id, 1) !== items && ['exDown', 'Move down'], ['exSwap', 'Replace'], ['exDel', 'Remove', '', 'red']]));
   },
   exNote() { view.note = cur.id; closeSheet(); render(); document.querySelector(`#ex-${CSS.escape(cur.id)} .note`)?.focus(); },
@@ -321,7 +329,28 @@ const A = {
   exUp: () => A.exMove(-1), exDown: () => A.exMove(1),
   exSwap: () => openPicker(cur.id),
   exDel() { closeSheet(); withUndo(`Removed ${findItem(cur.id).name}.`, c => { c.doc.items = c.doc.items.filter(i => i.id !== cur.id); }); },
-  exSS() { const it = findItem(cur.id); cur.ss = it.ss ? ctx().doc.items.filter(i => i.ss === it.ss && i.id !== it.id).map(i => i.id) : []; A.drawSS(); },
+  exUnit() {
+    const { ex, name } = findItem(cur.id), from = unitOf(ex), to = from === 'kg' ? 'lb' : 'kg';
+    cur = { ex, name, from, to };
+    const lists = [ctx().doc, ...(active ? [active] : []), ...[...sessions].sort((a, b) => b.start - a.start), ...main.days];
+    const w = lists.flatMap(d => d.items).filter(i => i.ex === ex).flatMap(i => i.sets).map(s => s.w || s.pw).find(Boolean);
+    if (!w) return A.unitConvert();
+    const n = L.fmt(shown(ex, w));
+    sheet(`${sheetHead(`Log ${name} in ${UNIT[to]}`, `You already have weights saved for it, like ${n} ${from}. What should happen to them?`)}<div class="s-body">
+      <button class="btn soft two-line" data-a="unitKeep"><b>They were already ${to}</b><span class="meta">${n} ${from} becomes ${n} ${to}</span></button>
+      <button class="btn soft two-line" data-a="unitConvert"><b>Convert them</b><span class="meta">${n} ${from} becomes ${L.fmt(L.between(w, main.unit, to))} ${to}</span></button>
+      <button class="btn quiet" data-a="close">Cancel</button></div>`);
+  },
+  unitKeep() {
+    for (const d of [...main.days, ...sessions, ...(active ? [active] : [])]) L.relabel(d.items, cur.ex, cur.from, cur.to, main.unit);
+    A.unitConvert();
+  },
+  unitConvert() {
+    if (cur.to === main.unit) delete main.exUnits[cur.ex]; else main.exUnits[cur.ex] = cur.to;
+    store.replaceAll(main, sessions, active).catch(failed);
+    closeSheet(); render(); toast(`${cur.name} now logs in ${UNIT[cur.to]}.`);
+  },
+  exSS() { if (ctx().doc.items.length < 2) return openPicker(null, cur.id); const it = findItem(cur.id); cur.ss = it.ss ? ctx().doc.items.filter(i => i.ss === it.ss && i.id !== it.id).map(i => i.id) : []; A.drawSS(); },
   drawSS() {
     const it = findItem(cur.id);
     sheet(`${sheetHead('Superset', `Pick what you do back to back with ${it.name}.`)}<div class="plist">${ctx().doc.items.filter(i => i.id !== cur.id).map(i => `<button data-a="ssPick" data-id="${esc(i.id)}" aria-pressed="${cur.ss.includes(i.id)}"><span class="grow"><b>${esc(i.name)}</b></span><span class="box">${icon('check')}</span></button>`).join('')}</div>
@@ -340,8 +369,8 @@ const A = {
   setDel() { closeSheet(); withUndo('Removed set.', () => findItem(cur.id).sets.splice(cur.k, 1)); },
   rmSet(d, el) { const id = el.closest('[data-item]').dataset.item, k = +el.closest('[data-k]').dataset.k; withUndo('Removed set.', () => findItem(id).sets.splice(k, 1)); },
   fill(row, w, r) {
-    const s = findItem(row.closest('[data-item]').dataset.item).sets[row.dataset.k];
-    s.w = w; s.r = r; row.querySelector('[data-f=w]').value = L.fmt(w); row.querySelector('[data-f=r]').value = L.fmt(r);
+    const it = findItem(row.closest('[data-item]').dataset.item), s = it.sets[row.dataset.k];
+    s.w = w; s.r = r; row.querySelector('[data-f=w]').value = L.fmt(shown(it.ex, w)); row.querySelector('[data-f=r]').value = L.fmt(r);
   },
   hint(row) {
     const id = row.closest('[data-item]').dataset.item, it = findItem(id), same = active.items.filter(i => i.ex === it.ex);
@@ -422,8 +451,8 @@ document.addEventListener('input', e => {
   else if (f === 'note') { findItem(t.closest('[data-item]').dataset.item).note = t.value; grow(t); }
   else {
     const clean = t.value.replace(f === 'w' ? /[^\d.,]/g : /\D/g, ''); if (clean !== t.value) t.value = clean;
-    const row = t.closest('.row'), s = findItem(row.closest('[data-item]').dataset.item).sets[row.dataset.k];
-    s[f] = L.parseNum(t.value, f === 'r');
+    const row = t.closest('.row'), it = findItem(row.closest('[data-item]').dataset.item), s = it.sets[row.dataset.k], n = L.parseNum(t.value, f === 'r');
+    s[f] = f === 'w' ? L.between(n, unitOf(it.ex), main.unit) : n;
     if (s.done && !s.r) { s.done = false; paint(row, s); }
   }
   c.save();

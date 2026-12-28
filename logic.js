@@ -118,9 +118,16 @@ export function parseNum(v, whole) {
   return m ? Math.min(+m[0], 99999) : null;
 }
 export const fmt = n => n == null ? '' : String(+(+n).toFixed(2));
-export const fmtSet = s => s.w ? `${fmt(s.w)} × ${s.r}` : `${s.r} reps`;
 // Kept at full precision and rounded only for display, so lb -> kg -> lb shows the number you typed.
 export const convert = (w, to) => w == null ? w : to === 'kg' ? w * 0.45359237 : w / 0.45359237;
+export const between = (w, from, to) => from === to ? w : convert(w, to);
+// Weights are always stored in the app's main unit. An exercise with its own unit is converted for display and typing.
+export const unitFor = (main, ex) => Object.hasOwn(main.exUnits || {}, ex) ? main.exUnits[ex] : main.unit;
+// "These numbers were already kg": the shown number stays, so the stored weight changes.
+export function relabel(items, ex, from, to, mainUnit) {
+  const fix = w => between(between(w, mainUnit, from), to, mainUnit);
+  for (const i of items) if (i.ex === ex) for (const s of i.sets) { s.w = fix(s.w); if ('pw' in s) s.pw = fix(s.pw); }
+}
 export function convertItems(items, to) {
   for (const i of items) for (const s of i.sets) { s.w = convert(s.w, to); if ('pw' in s) s.pw = convert(s.pw, to); }
 }
@@ -138,7 +145,7 @@ export function readBackup(raw) {
   }));
   return {
     main: {
-      unit: raw.unit === 'kg' ? 'kg' : 'lb', lastBackup: num(raw.exported),
+      unit: raw.unit === 'kg' ? 'kg' : 'lb', exUnits: Object.fromEntries(Object.entries(raw.exUnits || {}).filter(([, u]) => u === 'kg' || u === 'lb')), lastBackup: num(raw.exported),
       custom: arr(raw.custom).map(c => ({ id: str(c.id) || uid(), name: str(c.name, 'Exercise'), muscle: str(c.muscle, 'Other'), gone: !!c.gone })),
       days: raw.days.map(d => ({ id: str(d.id) || uid(), name: str(d.name), color: color(d.color), week: arr(d.week).filter(n => Number.isInteger(n) && n >= 0 && n < 7), items: items(d.items) })),
     },

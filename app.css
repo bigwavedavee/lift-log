@@ -103,6 +103,8 @@ button.tag { height: 44px; width: 40px; background: var(--field); }
 .hint { font-size: 14px; color: var(--mute); padding: 0 4px; }
 .switch { display: flex; gap: 12px; align-items: center; min-height: 48px; } .switch input { width: 24px; height: 24px; accent-color: var(--ok); flex: none; }
 
+.two-line { text-align: left; } .two-line .meta { display: block; }
+
 /* bottom */
 #dock { position: fixed; z-index: 6; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 560px; }
 #dock nav { display: flex; background: var(--card); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
