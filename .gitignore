@@ -1,0 +1,5 @@
+.DS_Store
+node_modules/
+# Backup files hold real workout history. Never upload them.
+lift-log-*.json
+*.csv
