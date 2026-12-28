@@ -51,6 +51,18 @@ test('unit round trips give back every quarter step', () => {
     assert.equal(L.fmt(L.convert(L.convert(w, 'lb'), 'kg')), String(w));
   }
 });
+test('one exercise in kg while the app is in lb', () => {
+  const main = { unit: 'lb', exUnits: { kb: 'kg' } };
+  assert.equal(L.unitFor(main, 'kb'), 'kg'); assert.equal(L.unitFor(main, 'bench'), 'lb'); assert.equal(L.unitFor({ unit: 'lb' }, 'constructor'), 'lb');
+  for (let k = 0; k <= 200; k += 0.25) assert.equal(L.fmt(L.between(L.between(k, 'kg', 'lb'), 'lb', 'kg')), String(k));
+  const items = [{ ex: 'kb', sets: [{ w: 24, r: 10, pw: 20 }, { w: null, r: 5 }] }, { ex: 'bench', sets: [{ w: 135, r: 5 }] }];
+  L.relabel(items, 'kb', 'lb', 'kg', 'lb');
+  assert.equal(L.fmt(L.between(items[0].sets[0].w, 'lb', 'kg')), '24'); assert.equal(L.fmt(L.between(items[0].sets[0].pw, 'lb', 'kg')), '20');
+  assert.equal(items[0].sets[1].w, null); assert.equal(items[1].sets[0].w, 135);
+  const b = L.readBackup({ app: 'lift-log', days: [], sessions: [], exUnits: { kb: 'kg', x: 'stone' } });
+  assert.deepEqual(b.main.exUnits, { kb: 'kg' });
+  assert.deepEqual(L.readBackup({ app: 'lift-log', days: [], sessions: [] }).main.exUnits, {});
+});
 test('number parsing', () => {
   assert.equal(L.parseNum('102,5'), 102.5); assert.equal(L.parseNum('135.'), 135); assert.equal(L.parseNum(''), null);
   assert.equal(L.parseNum('.5'), 0.5); assert.equal(L.parseNum('8.5', true), 8); assert.equal(L.parseNum('abc'), null);
