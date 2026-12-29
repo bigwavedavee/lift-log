@@ -63,6 +63,16 @@ test('one exercise in kg while the app is in lb', () => {
   assert.deepEqual(b.main.exUnits, { kb: 'kg' });
   assert.deepEqual(L.readBackup({ app: 'lift-log', days: [], sessions: [] }).main.exUnits, {});
 });
+test('adding a file keeps what is there and is safe to repeat', () => {
+  const day = (id, w) => ({ id, name: id, color: 'red', week: [], items: [{ id: 'i' + id, ex: 'kb', name: 'KB', ss: null, note: '', sets: [{ t: 'n', w, r: 5 }] }] });
+  const main = { unit: 'kg', days: [day('mine', 20)], custom: [], exUnits: {}, lastBackup: 7 }, sessions = [{ ...day('s', 20), start: 1, end: 2 }];
+  const file = L.readBackup({ app: 'lift-log', unit: 'lb', exUnits: { kb: 'lb' }, custom: [{ id: 'kb', name: 'KB', muscle: 'Legs' }], days: [day('mine', 1), day('new', 100)], sessions: [] });
+  const a = L.addBackup(main, sessions, file);
+  assert.deepEqual(a.main.days.map(d => d.id), ['mine', 'new']); assert.equal(a.main.days[0].items[0].sets[0].w, 20);
+  assert.equal(L.fmt(a.main.days[1].items[0].sets[0].w), '45.36'); assert.equal(a.main.exUnits.kb, 'lb');
+  assert.equal(a.sessions.length, 1); assert.equal(a.main.lastBackup, 7); assert.equal(main.days.length, 1);
+  const b = L.addBackup(a.main, a.sessions, file); assert.equal(b.days + b.added, 0); assert.deepEqual(b.main, a.main);
+});
 test('number parsing', () => {
   assert.equal(L.parseNum('102,5'), 102.5); assert.equal(L.parseNum('135.'), 135); assert.equal(L.parseNum(''), null);
   assert.equal(L.parseNum('.5'), 0.5); assert.equal(L.parseNum('8.5', true), 8); assert.equal(L.parseNum('abc'), null);
