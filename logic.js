@@ -155,3 +155,17 @@ export function readBackup(raw) {
     })),
   };
 }
+// Adds a file to what's already here. Anything already in the app wins, so loading a file twice changes nothing.
+export function addBackup(main, sessions, file) {
+  const m = structuredClone(main), f = structuredClone(file);
+  if (f.main.unit !== m.unit) for (const x of [...f.main.days, ...f.sessions]) convertItems(x.items, m.unit);
+  const fresh = (have, more) => more.filter(x => !have.some(h => h.id === x.id));
+  const days = fresh(m.days, f.main.days), more = fresh(sessions, f.sessions);
+  m.days.push(...days);
+  m.custom.push(...fresh(m.custom, f.main.custom));
+  for (const ex of new Set([...days, ...more].flatMap(x => x.items.map(i => i.ex)))) {
+    const u = unitFor(f.main, ex);
+    if (Object.hasOwn(f.main.exUnits, ex) && !Object.hasOwn(m.exUnits, ex) && u !== m.unit) m.exUnits[ex] = u;
+  }
+  return { main: m, sessions: [...sessions, ...more], days: days.length, added: more.length };
+}

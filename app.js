@@ -246,7 +246,7 @@ function settings() {
   sheet(`${sheetHead('Settings')}<div class="s-body form"><p class="lab" id="ul">Weights in</p><div class="chips two" role="group" aria-labelledby="ul">${[['lb', 'Pounds'], ['kg', 'Kilograms']].map(([u, t]) => `<button data-a="unit" data-u="${u}" aria-pressed="${main.unit === u}">${t}</button>`).join('')}</div>
     <p class="meta">To use a different one for a single exercise, tap ••• next to it in a workout.</p>
     <p class="lab">Backup</p><p class="meta">Your workouts are stored only on this phone. Save a backup file now and then so you can't lose them. ${main.lastBackup ? `Last backup ${ago(main.lastBackup)}.` : 'No backup yet.'}</p>
-    <button class="btn soft" data-a="backup">Save a backup</button><button class="btn quiet" data-a="restore">Restore from a backup</button><input type="file" id="file" accept=".json,application/json" hidden>
+    <button class="btn soft" data-a="backup">Save a backup</button><button class="btn quiet" data-a="restore">Load a backup or plan</button><input type="file" id="file" accept=".json,application/json" hidden>
     ${mine.length ? `<p class="lab">Exercises you created</p><div class="own">${mine.map(c => `<div><span class="grow">${esc(c.name)}</span><button class="round" data-a="delEx" data-id="${esc(c.id)}" aria-label="Remove ${esc(c.name)}">${icon('x')}</button></div>`).join('')}</div>` : ''}</div>`);
 }
 async function backup() {
@@ -434,6 +434,11 @@ const A = {
   delEx(d) { main.custom.find(c => c.id === d.id).gone = true; saveMain(); settings(); },
   backup,
   restore: () => $('#file').click(),
+  addFile() {
+    const r = L.addBackup(main, sessions, pending); main = r.main; sessions = r.sessions; pending = null;
+    store.replaceAll(main, sessions, active).catch(failed); closeSheet(); go({ n: 'home' });
+    toast(r.days || r.added ? `Added ${[r.days && plural(r.days, 'workout'), r.added && plural(r.added, 'finished session')].filter(Boolean).join(' and ')}.` : 'You already have everything in that file.');
+  },
   restoreYes() {
     main = pending.main; sessions = pending.sessions; active = null; pending = null;
     store.replaceAll(main, sessions).catch(failed); closeSheet(); go({ n: 'home' }); toast('Backup restored.');
@@ -463,7 +468,10 @@ document.addEventListener('change', async e => {
   if (e.target.id !== 'file' || !e.target.files[0]) return;
   try {
     pending = L.readBackup(JSON.parse(await e.target.files[0].text()));
-    confirmSheet('Restore this backup?', `It has ${plural(pending.main.days.length, 'workout')} and ${plural(pending.sessions.length, 'finished session')}. It replaces everything in the app now.`, 'Replace everything', 'restoreYes');
+    sheet(`${sheetHead('Load this file?', `It has ${plural(pending.main.days.length, 'workout')} and ${plural(pending.sessions.length, 'finished session')}.`)}<div class="s-body">
+      <button class="btn soft two-line" data-a="addFile"><b>Add to what I have</b><span class="meta">Keeps all your workouts and history</span></button>
+      <button class="btn soft two-line danger" data-a="restoreYes"><b>Replace everything</b><span class="meta">Deletes what's in the app now</span></button>
+      <button class="btn quiet" data-a="close">Cancel</button></div>`);
   } catch { closeSheet(); toast("That file isn't a Lift Log backup."); }
 });
 // A new day may have started while the app was in the background.
