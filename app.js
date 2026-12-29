@@ -8,7 +8,7 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const WEEK = [1, 2, 3, 4, 5, 6, 0];
 
-let main = { unit: 'lb', days: [], custom: [], exUnits: {}, lastBackup: null };
+let main = { unit: 'lb', days: [], custom: [], exUnits: {}, lastBackup: null, rest: 90, sound: true };
 let sessions = [], active = null;
 let view = { n: 'home' };
 
@@ -180,12 +180,73 @@ function render() {
   document.body.classList.toggle('has-active', tabs && !!active);
   $('#dock').innerHTML = !tabs ? '' : `${active ? `<button class="resume c-${active.color}" data-a="resume">${plate(active.color)}<span class="grow"><b>${esc(active.name)}</b><span class="num" id="clock">${clock(Date.now() - active.start)}</span></span><span class="pill solid">Resume</span></button>` : ''}
     <nav>${[['home', 'Workouts'], ['history', 'History']].map(([n, t]) => `<button data-a="nav" data-to="${n}" ${view.n === n ? 'aria-current="page"' : ''}>${t}</button>`).join('')}</nav>`;
+  document.body.classList.remove('resting'); drawRest();
   document.querySelectorAll('textarea.note').forEach(grow);
   lastKey = key; scrollTo(0, y);
 }
 const go = v => { view = v; render(); };
 const grow = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; };
 setInterval(() => { const c = $('#clock'); if (c && active) c.textContent = clock(Date.now() - active.start); }, 1000);
+
+/* ---------- rest timer ---------- */
+// The end time is saved with the workout, so the countdown is right after switching apps or reopening.
+const restText = s => s ? (s < 60 ? `${s} sec` : clock(s * 1000)) : 'Off';
+let audio, lock;
+function wakeAudio() {
+  if (!main.sound) return;
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = 'ambient'; // don't pause the user's music
+    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state !== 'running') audio.resume().catch(() => {});
+  } catch { audio = null; }
+}
+function beep() {
+  if (!main.sound || audio?.state !== 'running') return;
+  [0, .22, .44].forEach((at, k) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at;
+    o.frequency.value = k === 2 ? 1175 : 880; o.connect(g).connect(audio.destination);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.5, t + .01); g.gain.exponentialRampToValueAtTime(.001, t + (k === 2 ? .4 : .16));
+    o.start(t); o.stop(t + .45);
+  });
+}
+async function screenOn(on) {
+  try {
+    if (on && !lock && !document.hidden) { lock = await navigator.wakeLock?.request('screen'); lock?.addEventListener('release', () => { lock = null; }); if (!active?.rest || active.rest.rung) screenOn(false); }
+    else if (!on && lock) { const l = lock; lock = null; await l.release(); }
+  } catch { lock = null; }
+}
+function startRest(id) {
+  const s = L.restFor(active.items, id, main.rest), left = active.items.some(i => i.sets.some(x => !x.done));
+  active.rest = s && left ? { id, end: Date.now() + s * 1000, total: s, rung: false } : null;
+  wakeAudio(); screenOn(!!active.rest); drawRest();
+}
+function stopRest() { if (!active?.rest) return; active.rest = null; saveActive(); screenOn(false); drawRest(); }
+function drawRest() {
+  if (view.n !== 'live') return;
+  const r = active?.rest;
+  document.body.classList.toggle('resting', !!r);
+  $('#dock').innerHTML = !r ? '' : r.rung
+    ? `<div class="rest over"><b class="grow" role="status">Rest is over</b><button class="pill" data-a="restSkip">OK</button></div>`
+    : `<div class="rest"><i id="rfill"></i><button class="pill" data-a="restLess" aria-label="15 seconds less">−15</button><div class="grow" role="timer" aria-label="Rest"><b class="num" id="rnum"></b><span>Rest</span></div><button class="pill" data-a="restMore" aria-label="15 seconds more">+15</button><button class="pill solid" data-a="restSkip">Skip</button></div>`;
+  tickRest();
+}
+function tickRest() {
+  const r = active?.rest; if (!r) return;
+  const ms = r.end - Date.now();
+  if (ms <= 0 && !r.rung) {
+    r.rung = true; saveActive(); screenOn(false);
+    if (ms > -3000 && !document.hidden) beep();
+    if (view.n !== 'live') toast('Rest is over.');
+    return drawRest();
+  }
+  if (r.rung) { if (ms < -15000) stopRest(); return; }
+  const n = $('#rnum'); if (!n) return;
+  n.textContent = clock(Math.ceil(ms / 1000) * 1000);
+  $('#rfill').style.transform = `scaleX(${Math.min(1, ms / (r.total * 1000))})`;
+}
+setInterval(tickRest, 200);
+const REST = [0, 15, 30, 45, 60, 90, 120, 180, 300];
+const restChips = (cur, action) => `<div class="chips wrap" role="group" aria-label="Rest time">${[...new Set([...REST, cur])].filter(s => s != null).sort((a, b) => a - b).map(s => `<button data-a="${action}" data-s="${s}" aria-pressed="${s === cur}">${restText(s)}</button>`).join('')}</div>`;
 
 /* ---------- exercise picker ---------- */
 let pick;
@@ -209,7 +270,7 @@ function drawPicker() {
 function choose(id) {
   if (pick.replace) {
     const c = ctx(), it = findItem(pick.replace), e = allEx().find(x => x.id === id);
-    it.ex = e.id; it.name = e.name; it.note = '';
+    it.ex = e.id; it.name = e.name; it.note = ''; it.rest = null;
     for (const s of it.sets) { s.w = s.r = null; if (c.mode === 'live') { s.pw = s.pr = null; s.done = false; } }
     c.save(); closeSheet(); return render();
   }
@@ -245,6 +306,8 @@ function settings() {
   const mine = main.custom.filter(c => !c.gone);
   sheet(`${sheetHead('Settings')}<div class="s-body form"><p class="lab" id="ul">Weights in</p><div class="chips two" role="group" aria-labelledby="ul">${[['lb', 'Pounds'], ['kg', 'Kilograms']].map(([u, t]) => `<button data-a="unit" data-u="${u}" aria-pressed="${main.unit === u}">${t}</button>`).join('')}</div>
     <p class="meta">To use a different one for a single exercise, tap ••• next to it in a workout.</p>
+    <p class="lab">Rest timer</p><p class="meta">Starts when you check off a set. This is the usual rest; an exercise can have its own under •••.</p>${restChips(main.rest, 'restDefault')}
+    <label class="switch"><input type="checkbox" data-a="restSound" ${main.sound ? 'checked' : ''}><span>Beep when rest is over</span></label>
     <p class="lab">Backup</p><p class="meta">Your workouts are stored only on this phone. Save a backup file now and then so you can't lose them. ${main.lastBackup ? `Last backup ${ago(main.lastBackup)}.` : 'No backup yet.'}</p>
     <button class="btn soft" data-a="backup">Save a backup</button><button class="btn quiet" data-a="restore">Load a backup or plan</button><input type="file" id="file" accept=".json,application/json" hidden>
     ${mine.length ? `<p class="lab">Exercises you created</p><div class="own">${mine.map(c => `<div><span class="grow">${esc(c.name)}</span><button class="round" data-a="delEx" data-id="${esc(c.id)}" aria-label="Remove ${esc(c.name)}">${icon('x')}</button></div>`).join('')}</div>` : ''}</div>`);
@@ -314,7 +377,7 @@ const A = {
   },
   addPicked() {
     const c = ctx(), all = allEx(), had = c.doc.items.length;
-    for (const id of pick.sel) { const e = all.find(x => x.id === id); c.doc.items.push({ id: L.uid(), ex: e.id, name: e.name, ss: null, note: '', sets: Array.from({ length: c.mode === 'edit' ? 1 : 3 }, () => blankSet(c.mode)) }); }
+    for (const id of pick.sel) { const e = all.find(x => x.id === id); c.doc.items.push({ id: L.uid(), ex: e.id, name: e.name, ss: null, note: '', rest: null, sets: Array.from({ length: c.mode === 'edit' ? 1 : 3 }, () => blankSet(c.mode)) }); }
     if (pick.ss) c.doc.items = L.setSuperset(c.doc.items, pick.ss, c.doc.items.slice(had).map(i => i.id));
     closeSheet(); changed(c);
     document.getElementById('ex-' + c.doc.items[had]?.id)?.scrollIntoView({ block: 'center' });
@@ -322,6 +385,7 @@ const A = {
   exMenu(d, el) {
     const id = el.closest('[data-item]').dataset.item, items = ctx().doc.items, it = findItem(id); cur = { id };
     sheet(sheetHead(it.name) + menu([['exNote', it.note ? 'Edit note' : 'Add a note'], ['exSS', it.ss ? 'Change superset' : 'Make a superset'], ['exUnit', `Log in ${UNIT[unitOf(it.ex) === 'kg' ? 'lb' : 'kg']}`],
+      view.n !== 'edit' && ['exRest', `Rest timer <span class="meta">${restText(L.restFor(items, id, main.rest))}</span>`],
       L.moveItem(items, id, -1) !== items && ['exUp', 'Move up'], L.moveItem(items, id, 1) !== items && ['exDown', 'Move down'], ['exSwap', 'Replace'], ['exDel', 'Remove', '', 'red']]));
   },
   exNote() { view.note = cur.id; closeSheet(); render(); document.querySelector(`#ex-${CSS.escape(cur.id)} .note`)?.focus(); },
@@ -329,6 +393,16 @@ const A = {
   exUp: () => A.exMove(-1), exDown: () => A.exMove(1),
   exSwap: () => openPicker(cur.id),
   exDel() { closeSheet(); withUndo(`Removed ${findItem(cur.id).name}.`, c => { c.doc.items = c.doc.items.filter(i => i.id !== cur.id); }); },
+  exRest() {
+    const it = findItem(cur.id), now = L.restFor(ctx().doc.items, cur.id, main.rest);
+    sheet(`${sheetHead('Rest timer', `Starts when you check off a set of ${it.name}.`)}<div class="s-body">${restChips(now, 'exRestSet')}</div>`);
+  },
+  exRestSet(d) { findItem(cur.id).rest = +d.s; ctx().save(); closeSheet(); },
+  restDefault(d) { main.rest = +d.s; saveMain(); settings(); },
+  restSound() { main.sound = !main.sound; saveMain(); wakeAudio(); if (main.sound) setTimeout(beep, 120); },
+  restSkip: stopRest,
+  restMore() { const r = active.rest; r.end += 15000; r.total = Math.max(r.total, (r.end - Date.now()) / 1000); saveActive(); tickRest(); },
+  restLess() { const r = active.rest; r.end -= 15000; if (r.end <= Date.now()) return stopRest(); saveActive(); tickRest(); },
   exUnit() {
     const { ex, name } = findItem(cur.id), from = unitOf(ex), to = from === 'kg' ? 'lb' : 'kg';
     cur = { ex, name, from, to };
@@ -384,7 +458,9 @@ const A = {
       if (s.r == null && h.r) A.fill(row, s.w ?? h.w ?? null, h.r); else if (s.w == null && h.w) A.fill(row, h.w, s.r);
       if (!s.r) { row.querySelector('[data-f=r]').focus(); return toast('Enter your reps first.'); }
     }
-    s.done = !s.done; paint(row, s); saveActive();
+    s.done = !s.done; paint(row, s);
+    if (s.done) startRest(id); else if (active.rest?.id === id) stopRest();
+    saveActive();
     const next = s.done && L.nextInSuperset(active.items, id);
     if (next) { document.activeElement?.blur?.(); document.getElementById('ex-' + next.id).scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
   },
@@ -396,18 +472,18 @@ const A = {
     const name = $('#fname')?.value.trim(); if (name) active.name = name;
     if (day) {
       if ($('#fupd')?.checked) day.items = L.planFrom(active.items);
-      else for (const i of active.items) { const t = day.items.find(x => x.id === i.src && x.ex === i.ex); if (t) t.note = i.note; }
+      else for (const i of active.items) { const t = day.items.find(x => x.id === i.src && x.ex === i.ex); if (t) { t.note = i.note; t.rest = i.rest ?? null; } }
     } else if ($('#fsave')?.checked) {
       const d = { id: L.uid(), name: active.name, color: active.color, week: [], items: L.planFrom(active.items) };
       main.days.push(d); active.dayId = d.id;
     }
     const s = L.finished(active, active.start + m * 6e4);
-    sessions.push(s); active = null;
+    sessions.push(s); active = null; screenOn(false);
     store.saveFinish(main, s).catch(failed);
     closeSheet(); go({ n: 'session', id: s.id }); toast('Workout saved.');
   },
   discard: () => confirmSheet('Discard this workout?', "The sets you've logged in it will be gone.", 'Discard workout', 'discardYes'),
-  discardYes() { active = null; saveActive(); closeSheet(); go({ n: 'home' }); },
+  discardYes() { active = null; screenOn(false); saveActive(); closeSheet(); go({ n: 'home' }); },
 
   /* history */
   openSession: d => go({ n: 'session', id: d.id }),
@@ -475,7 +551,7 @@ document.addEventListener('change', async e => {
   } catch { closeSheet(); toast("That file isn't a Lift Log backup."); }
 });
 // A new day may have started while the app was in the background.
-document.addEventListener('visibilitychange', () => { if (!document.hidden && view.n === 'home' && !dlg.open) render(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (view.n === 'home' && !dlg.open) render(); tickRest(); if (active?.rest && !active.rest.rung) screenOn(true); });
 
 /* ---------- go ---------- */
 try {

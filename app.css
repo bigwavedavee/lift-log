@@ -112,6 +112,16 @@ nav button { flex: 1; min-height: 56px; font-weight: 600; color: var(--mute); } 
 .resume { display: flex; align-items: center; gap: 12px; text-align: left; width: calc(100% - 20px); margin: 0 10px 10px; padding: 10px 12px; background: var(--card); border-radius: 16px; border: 1px solid var(--line); box-shadow: 0 6px 20px #0003; }
 .resume b, .resume .num { display: block; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .resume .num { font-size: 14px; color: var(--mute); }
 
+/* rest timer */
+.rest { position: relative; overflow: hidden; display: flex; align-items: center; gap: 8px; margin: 0 10px calc(10px + env(safe-area-inset-bottom)); padding: 10px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 6px 20px #0003; }
+.rest > * { position: relative; } .rest i { position: absolute; inset: 0; background: var(--ok-bg); transform-origin: left; transition: transform .2s linear; }
+.rest .grow { text-align: center; line-height: 1.1; } .rest .num { font-size: 28px; font-weight: 800; letter-spacing: -.02em; display: block; } .rest span { font-size: 13px; color: var(--mute); }
+.rest .pill { min-height: 44px; min-width: 56px; padding: 8px 12px; } .rest .pill:not(.solid) { background: var(--field); }
+.rest.over { background: #1B7F45; color: #fff; border-color: transparent; padding-left: 18px; } .rest.over .grow { text-align: left; font-size: 18px; } .rest.over .pill { background: #fff; color: #14171B; }
+body.resting { padding-bottom: calc(110px + env(safe-area-inset-bottom)); } .resting #toast { bottom: calc(96px + env(safe-area-inset-bottom)); }
+.wrap { flex-wrap: wrap; } .menu .meta { margin-left: auto; }
+@media (max-width: 359px) { .rest .pill { min-width: 48px; padding: 8px; } }
+
 /* sheets */
 dialog { border: 0; padding: 0 0 calc(12px + env(safe-area-inset-bottom)); margin: auto auto 0; width: 100%; max-width: 560px; max-height: 88dvh; color: var(--ink); background: var(--card); border-radius: 20px 20px 0 0; overflow-y: auto; overscroll-behavior: contain; }
 dialog.tall { height: 92dvh; max-height: 92dvh; overflow: hidden; } dialog.tall[open] { display: flex; flex-direction: column; }

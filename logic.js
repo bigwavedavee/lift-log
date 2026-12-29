@@ -84,12 +84,26 @@ export function nextInSuperset(items, id) {
   return null;
 }
 
+/* ---------- rest timer ---------- */
+export function restFromNote(note) {
+  const m = /\brest:?\s+(\d+)(?:\s*(?:-|to)\s*\d+)?\s*(s|secs?|seconds?|m|mins?|minutes?)\b/i.exec(note || '');
+  return m ? Math.min(+m[1] * (m[2][0].toLowerCase() === 'm' ? 60 : 1), 3600) : null;
+}
+// Seconds to rest after a set: the exercise's own setting, then a rest time in its note, then the default.
+// With only the default to go on, a superset rests after its last exercise, not between them.
+export function restFor(items, id, fallback) {
+  const it = items.find(i => i.id === id), own = it.rest ?? restFromNote(it.note);
+  if (own != null) return own;
+  if (it.ss && items.filter(i => i.ss === it.ss).at(-1) !== it) return 0;
+  return fallback;
+}
+
 /* ---------- workouts <-> sessions ---------- */
 export function startSession(day, now) {
   return {
     id: uid(), dayId: day?.id || null, name: day?.name || 'Workout', color: day?.color || 'steel', start: now, end: null,
     items: (day?.items || []).map(i => ({
-      id: uid(), src: i.id, ex: i.ex, name: i.name, ss: i.ss, note: i.note,
+      id: uid(), src: i.id, ex: i.ex, name: i.name, ss: i.ss, note: i.note, rest: i.rest ?? null,
       sets: i.sets.map(s => ({ t: s.t, w: null, r: null, pw: s.w, pr: s.r, done: false })),
     })),
   };
@@ -100,7 +114,7 @@ const shape = items => {
 };
 export const planChanged = (day, session) => shape(day.items) !== shape(session.items);
 export const planFrom = items => items.map(i => ({
-  id: i.src || uid(), ex: i.ex, name: i.name, ss: i.ss, note: i.note,
+  id: i.src || uid(), ex: i.ex, name: i.name, ss: i.ss, note: i.note, rest: i.rest ?? null,
   sets: i.sets.map(s => ({ t: s.t, w: s.pw ?? null, r: s.pr ?? null })),
 }));
 // Only checked-off sets are kept.
@@ -137,15 +151,16 @@ export function readBackup(raw) {
   if (raw?.app !== 'lift-log' || !Array.isArray(raw.days) || !Array.isArray(raw.sessions)) throw new Error('not a backup');
   const str = (v, d = '') => typeof v === 'string' ? v.slice(0, 500) : d;
   const num = v => typeof v === 'number' && isFinite(v) && v >= 0 ? v : null;
+  const secs = v => num(v) == null ? null : Math.min(Math.round(v), 3600);
   const arr = v => Array.isArray(v) ? v : [];
   const color = c => COLORS.includes(c) ? c : 'steel';
   const items = v => arr(v).map(i => ({
-    id: str(i.id) || uid(), ex: str(i.ex), name: str(i.name, 'Exercise'), ss: str(i.ss) || null, note: str(i.note),
+    id: str(i.id) || uid(), ex: str(i.ex), name: str(i.name, 'Exercise'), ss: str(i.ss) || null, note: str(i.note), rest: secs(i.rest),
     sets: arr(i.sets).map(s => ({ t: Object.hasOwn(TYPES, s.t) ? s.t : 'n', w: num(s.w), r: num(s.r) })),
   }));
   return {
     main: {
-      unit: raw.unit === 'kg' ? 'kg' : 'lb', exUnits: Object.fromEntries(Object.entries(raw.exUnits || {}).filter(([, u]) => u === 'kg' || u === 'lb')), lastBackup: num(raw.exported),
+      unit: raw.unit === 'kg' ? 'kg' : 'lb', exUnits: Object.fromEntries(Object.entries(raw.exUnits || {}).filter(([, u]) => u === 'kg' || u === 'lb')), lastBackup: num(raw.exported), rest: secs(raw.rest) ?? 90, sound: raw.sound !== false,
       custom: arr(raw.custom).map(c => ({ id: str(c.id) || uid(), name: str(c.name, 'Exercise'), muscle: str(c.muscle, 'Other'), gone: !!c.gone })),
       days: raw.days.map(d => ({ id: str(d.id) || uid(), name: str(d.name), color: color(d.color), week: arr(d.week).filter(n => Number.isInteger(n) && n >= 0 && n < 7), items: items(d.items) })),
     },

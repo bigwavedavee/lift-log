@@ -1,6 +1,6 @@
 // Keeps a copy of the app on the phone so it opens with no signal.
 // Change VERSION every time any app file changes, or phones keep the old copy.
-const VERSION = '3';
+const VERSION = '4';
 const CACHE = 'lift-log-' + VERSION;
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'logic.js', 'library.js', 'store.js', 'manifest.webmanifest', 'icons/180.png', 'icons/192.png', 'icons/512.png'];
 self.addEventListener('install', e => e.waitUntil(
