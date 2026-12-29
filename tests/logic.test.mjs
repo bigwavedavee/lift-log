@@ -73,6 +73,16 @@ test('adding a file keeps what is there and is safe to repeat', () => {
   assert.equal(a.sessions.length, 1); assert.equal(a.main.lastBackup, 7); assert.equal(main.days.length, 1);
   const b = L.addBackup(a.main, a.sessions, file); assert.equal(b.days + b.added, 0); assert.deepEqual(b.main, a.main);
 });
+test('rest times', () => {
+  const n = L.restFromNote;
+  assert.deepEqual(['8 to 10 reps, rest 15 sec. Swap: x.', 'Rest: 2 min', 'rest 60-90 seconds', 'rest 1 to 2 minutes', 'Rest 45s'].map(n), [15, 120, 60, 60, 45]);
+  assert.deepEqual(['', undefined, 'rest day', 'Forest 20 sec', 'rest your 2 minds', 'plank, 30-40 seconds'].map(n), [null, null, null, null, null, null]);
+  const items = [{ ...it('a', 'x') }, { ...it('b', 'x') }, { ...it('c'), rest: 0 }, { ...it('d'), note: 'rest 45 sec', rest: 30 }, { ...it('e', 'y'), note: 'rest 15 sec' }, it('f', 'y')];
+  assert.deepEqual(items.map(i => L.restFor(items, i.id, 90)), [0, 90, 0, 30, 15, 90]);
+  const s = L.startSession({ items }, 1); assert.equal(s.items[3].rest, 30); assert.equal(L.planFrom(s.items)[2].rest, 0);
+  const b = L.readBackup({ app: 'lift-log', days: [{ items: [{ rest: 45.4 }, { rest: 'x' }] }], sessions: [] });
+  assert.deepEqual(b.main.days[0].items.map(i => i.rest), [45, null]); assert.equal(b.main.rest, 90); assert.equal(b.main.sound, true);
+});
 test('number parsing', () => {
   assert.equal(L.parseNum('102,5'), 102.5); assert.equal(L.parseNum('135.'), 135); assert.equal(L.parseNum(''), null);
   assert.equal(L.parseNum('.5'), 0.5); assert.equal(L.parseNum('8.5', true), 8); assert.equal(L.parseNum('abc'), null);
